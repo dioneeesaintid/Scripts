@@ -1,15 +1,31 @@
--- Simple RemoteSpy for Android
--- Run this FIRST, then play normally. Draw one brush stroke, copy the log.
+-- RemoteSpy Delta Fix v1.2
+-- for Speed Draw - Android / Delta Executor
+-- Paste directly into Delta > Execute
 
 local Players = game:GetService("Players")
-local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
 
-if playerGui:FindFirstChild("RemoteSpyGui") then playerGui.RemoteSpyGui:Destroy() end
+-- get a UI parent that shows in Delta
+local function getUIParent()
+    local ok, hui = pcall(function() return gethui and gethui() end)
+    if ok and hui then return hui end
+    local ok2, core = pcall(function() return game:GetService("CoreGui") end)
+    if ok2 and core then return core end
+    return playerGui
+end
+
+local uiParent = getUIParent()
+
+if uiParent:FindFirstChild("RemoteSpyGui") then uiParent.RemoteSpyGui:Destroy() end
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "RemoteSpyGui"
+gui.DisplayOrder = 999999
+gui.IgnoreGuiInset = true
 gui.ResetOnSpawn = false
-gui.Parent = playerGui
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = uiParent
 
 local main = Instance.new("Frame")
 main.Size = UDim2.new(0, 300, 0, 220)
@@ -103,11 +119,74 @@ local function addLog(text)
     logBox.CanvasSize = UDim2.new(0, 0, 0, logLabel.TextBounds.Y + 10)
     logBox.CanvasPosition = Vector2.new(0,0)
     print("[RS] "..text)
+    warn("[RS] "..text)
 end
 
 clearBtn.MouseButton1Click:Connect(function()
     logs = {}; count = 0
     logLabel.Text = "-- cleared --"
+    title.Text = "RemoteSpy - 0 calls"
+end)
+
+copyBtn.MouseButton1Click:Connect(function()
+    if setclipboard then
+        setclipboard(table.concat(logs, "\n\n"))
+        copyBtn.Text = "Copied!"
+        task.wait(1)
+        copyBtn.Text = "Copy Log"
+    else
+        addLog("setclipboard not supported")
+    end
+end)
+
+local function safeArgs(args)
+    local out = {}
+    for i,v in ipairs(args) do
+        local t = typeof(v)
+        if t == "Vector2" then out[i] = "Vector2.new("..v.X..","..v.Y..")"
+        elseif t == "Color3" then out[i] = string.format("Color3.fromRGB(%d,%d,%d)", v.R*255, v.G*255, v.B*255)
+        elseif t == "Vector3" then out[i] = "Vector3.new("..v.X..","..v.Y..","..v.Z..")"
+        elseif t == "string" then out[i] = string.format("%q", v)
+        elseif t == "number" or t == "boolean" then out[i] = tostring(v)
+        else out[i] = "<"..t..">"
+        end
+    end
+    return table.concat(out, ", ")
+end
+
+local hooked = false
+if hookmetamethod then
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self,...)
+        local method = getnamecallmethod()
+        if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance" then
+            local args = {...}
+            addLog(self:GetFullName()..":"..method.."("..safeArgs(args)..")")
+        end
+        return oldNamecall(self,...)
+    end))
+    hooked = true
+    addLog("Hooked via hookmetamethod - ready - PlaceId: "..game.PlaceId)
+elseif getrawmetatable then
+    local mt = getrawmetatable(game)
+    setreadonly(mt, false)
+    local old = mt.__namecall
+    mt.__namecall = newcclosure(function(self,...)
+        local method = getnamecallmethod()
+        if (method == "FireServer" or method == "InvokeServer") then
+            local args = {...}
+            addLog(self:GetFullName()..":"..method.."("..safeArgs(args)..")")
+        end
+        return old(self,...)
+    end)
+    setreadonly(mt, true)
+    hooked = true
+    addLog("Hooked via rawmetatable - ready - PlaceId: "..game.PlaceId)
+else
+    addLog("ERROR: No hookmetamethod found - update Delta")
+end
+
+print("[RemoteSpy] loaded, PlaceId:", game.PlaceI    logLabel.Text = "-- cleared --"
     title.Text = "RemoteSpy - 0 calls"
 end)
 
